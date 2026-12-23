@@ -942,7 +942,7 @@ const LoreStore = (() => {
     const doc = { author:lore.author, subject:lore.subject, story:lore.story,
       happened:lore.happened || null, postedAt:lore.postedAt, attachments,
       type:lore.type || 'lore', caption:lore.caption || '' };
-    await fsCreate('/lores?documentId=' + encodeURIComponent(lore.id), doc);
+    await fsCreate('/lores_v2?documentId=' + encodeURIComponent(lore.id), doc);
     remoteLores = remoteLores.filter(l => l.id !== lore.id);
     remoteLores.unshift({ id:lore.id, comments:lore.comments || [], ...doc });
     remoteOk = true;
@@ -967,11 +967,11 @@ const LoreStore = (() => {
     isShared(){ return remoteOk === true; },
     async refresh(){
       try {
-        const data = await fsGet('/lores?pageSize=200');
+        const data = await fsGet('/lores_v2?pageSize=200');
         const docs = (data.documents || []).map(docToObj);
         await Promise.all(docs.map(async lore => {
           try {
-            const c = await fsGet('/lores/' + lore.id + '/comments?pageSize=200');
+            const c = await fsGet('/lores_v2/' + lore.id + '/comments?pageSize=200');
             lore.comments = (c.documents || []).map(docToObj)
               .sort((a,b) => new Date(a.postedAt) - new Date(b.postedAt));
           } catch(e){ lore.comments = lore.comments || []; }
@@ -1017,7 +1017,7 @@ const LoreStore = (() => {
       const remote = remoteLores.find(l => l.id === loreId);
       if (remote){
         try {
-          await fsCreate('/lores/' + encodeURIComponent(loreId) + '/comments', comment);
+          await fsCreate('/lores_v2/' + encodeURIComponent(loreId) + '/comments', comment);
           remote.comments = [...(remote.comments || []), comment];
           return { ok:true, shared:true };
         } catch(e){
