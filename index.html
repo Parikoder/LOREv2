@@ -991,7 +991,7 @@ const LoreStore = (() => {
       const localOnly = mine.filter(l => !remoteIds.has(l.id));
       /* LOREv2 only: these three lores are hidden in this copy
          (they still exist in the original register). */
-      const HIDDEN_LORE_IDS = new Set(['lore-my060tu6fewsq','lore-mxzylim3h7qdf','lore-mxui320bc3c8n']);
+      const HIDDEN_LORE_IDS = new Set(['lore-my060tu6fewsq','lore-mxzylim3h7qdf','lore-mxui320bc3c8n','lore-my0cid3rplekk','lore-my0b814lr13kv']);
       return [...remote, ...localOnly]
         .filter(l => !HIDDEN_LORE_IDS.has(l.id))
         /* LOREv2 only: memes show caption + comments, never their photo/video. */

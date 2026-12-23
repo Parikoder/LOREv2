@@ -1,4 +1,4 @@
-const CACHE = 'lore-manager-v9-lorev2';
+const CACHE = 'lore-manager-v10-lorev2';
 const CORE = ['/', '/index.html', '/manifest.webmanifest', '/api/icon?size=192', '/api/icon?size=512', '/api/icon?size=512&maskable=1', '/api/icon?size=180'];
 
 self.addEventListener('install', event => {
