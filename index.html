@@ -989,7 +989,13 @@ const LoreStore = (() => {
       const remote = remoteLores.map(l => ({ ...l, comments:[...(l.comments || []), ...(pending[l.id] || [])] }));
       const remoteIds = new Set(remote.map(l => l.id));
       const localOnly = mine.filter(l => !remoteIds.has(l.id));
-      return [...remote, ...localOnly];
+      /* LOREv2 only: these three lores are hidden in this copy
+         (they still exist in the original register). */
+      const HIDDEN_LORE_IDS = new Set(['lore-my060tu6fewsq','lore-mxzylim3h7qdf','lore-mxui320bc3c8n']);
+      return [...remote, ...localOnly]
+        .filter(l => !HIDDEN_LORE_IDS.has(l.id))
+        /* LOREv2 only: memes show caption + comments, never their photo/video. */
+        .map(l => l.type === 'meme' ? { ...l, attachments: [] } : l);
     },
     listLores(){ return this.listAll().filter(l => l.type !== 'meme'); },
     listMemes(){
@@ -1369,7 +1375,7 @@ $('#meme-as-anon').addEventListener('click', () => setMemeAs(true));
 function memeMediaHTML(meme){
   const a = (meme.attachments || [])[0];
   const src = a && (a.url || a.dataUrl);
-  if (!a || !src) return '<div class="meme-pending">Saved on this device — media uploads when the shared wall is reachable.</div>';
+  if (!a || !src) return ''; /* LOREv2: meme photos are not shown */
   return a.kind === 'video'
     ? '<video controls preload="metadata" playsinline src="' + esc(src) + '"></video>'
     : '<img loading="lazy" src="' + esc(src) + '" alt="' + esc(meme.caption || a.name || 'Meme') + '">';
