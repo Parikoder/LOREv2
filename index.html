@@ -863,6 +863,7 @@ const LoreStore = (() => {
       method:'POST', headers:{ 'Content-Type':'application/json' },
       body: JSON.stringify({ fields })
     });
+    if (r.status === 409) return {}; /* already created by an earlier attempt */
     if (!r.ok) throw new Error('Firestore ' + r.status);
     return r.json();
   }
@@ -1413,10 +1414,33 @@ function clearMemeFile(){
   $('#meme-preview').classList.add('hidden');
   $('#meme-file-list').innerHTML = '';
 }
-function setMemeFile(file){
+async function compressMemeImage(file){
+  /* Phone photos are often 5-10 MB; uploading those raw fails on mobile
+     networks and the meme then never reaches the wall. Shrink to max
+     1920px JPEG (GIFs keep their animation, small files stay untouched). */
+  if (!file.type.startsWith('image/') || file.type === 'image/gif' || file.size <= 900 * 1024) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    if (bitmap.close) bitmap.close();
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type:'image/jpeg' });
+  } catch (e) { return file; }
+}
+async function setMemeFile(file){
   $('#err-meme-file').textContent = '';
   if (!file) return;
-  const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : null;
+  const extKind = /\.(jpe?g|png|webp|gif|heic|heif|bmp|avif)$/i.test(file.name) ? 'image'
+    : /\.(mp4|mov|webm|mkv)$/i.test(file.name) ? 'video' : null;
+  const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : extKind;
+  if (kind === 'image') file = await compressMemeImage(file);
   if (!kind){ $('#err-meme-file').textContent = file.name + ' is not an image or video. Memes are pictures and clips only.'; return; }
   if (file.size > MAX_MEME_FILE){ $('#err-meme-file').textContent = file.name + ' is over 50 MB. Trim or compress it and try again.'; return; }
   clearMemeFile();
@@ -1453,7 +1477,7 @@ $('#meme-form').addEventListener('submit', async e => {
     });
   }
   const meme = {
-    id: 'meme-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+    id: state.memeRetryId || ('meme-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)),
     type: 'meme',
     author: state.memeAsAnon ? 'Anonymous' : state.name,
     caption,
@@ -1471,11 +1495,18 @@ $('#meme-form').addEventListener('submit', async e => {
   state.memePosting = false;
   $('#meme-submit').disabled = false;
   if (!res.ok){ toast('Could not save. This device storage may be full. Try a smaller file.'); return; }
+  renderMemes();
+  if (!res.shared){
+    /* Keep the photo and caption in the form: tapping Post again retries
+       with the same meme id, so no duplicate is created. */
+    state.memeRetryId = meme.id;
+    toast('Photo did not reach the wall yet — ' + (res.error || 'shared wall unreachable') + '. Check your connection and tap Post this meme again.');
+    return;
+  }
+  state.memeRetryId = null;
   e.target.reset();
   clearMemeFile();
-  renderMemes();
-  toast(res.shared ? 'Pinned to the wall for everyone.'
-    : 'Saved on this device only — ' + (res.error || 'shared wall unreachable') + '. It will retry when you reopen the app.');
+  toast('Pinned to the wall for everyone.');
 });
 
 
