@@ -957,7 +957,7 @@ const LoreStore = (() => {
     for (const lore of mine) {
       if (remoteIds.has(lore.id)) continue;
       try { await publishLore(lore); }
-      catch(e){ remaining.push(lore); }
+      catch(e){ lore.syncError = String(e && e.message || e); remaining.push(lore); }
     }
     write(KEYS.lores, remaining);
   }
@@ -1003,13 +1003,16 @@ const LoreStore = (() => {
       return this.listAll().filter(l => l.type === 'meme')
         .sort((a,b) => new Date(b.postedAt) - new Date(a.postedAt));
     },
+    isLocal(id){ return read(KEYS.lores, []).some(l => l.id === id); },
     async addLore(lore){
       try {
         await publishLore(lore);
+        write(KEYS.lores, read(KEYS.lores, []).filter(l => l.id !== lore.id));
         return { ok:true, shared:true };
       } catch(e){
-        const local = { ...lore, attachments:(lore.attachments || []).map(({file, ...rest}) => rest) };
-        const mine = read(KEYS.lores, []);
+        const local = { ...lore, syncError:String(e && e.message || e),
+          attachments:(lore.attachments || []).map(({file, ...rest}) => rest) };
+        const mine = read(KEYS.lores, []).filter(l => l.id !== lore.id);
         mine.unshift(local);
         return { ok:write(KEYS.lores, mine), shared:false, error:String(e && e.message || e) };
       }
@@ -1376,10 +1379,21 @@ $('#meme-as-anon').addEventListener('click', () => setMemeAs(true));
 function memeMediaHTML(meme){
   const a = (meme.attachments || [])[0];
   const src = a && (a.url || a.dataUrl);
-  if (!a || !src) return ''; /* LOREv2: meme photos are not shown */
-  return a.kind === 'video'
+  if (!a || !src){
+    if (LoreStore.isLocal(meme.id))
+      return '<div class="meme-pending">Saved on this device only — the photo never reached the wall.' +
+        (meme.syncError ? '<br><small>(' + esc(meme.syncError) + ')</small>' : '') +
+        '<br><button class="btn" type="button" data-rescue-meme="' + esc(meme.id) + '" style="margin-top:12px">Re-add photo and post</button></div>';
+    return ''; /* LOREv2: copied meme photos are not shown */
+  }
+  const media = a.kind === 'video'
     ? '<video controls preload="metadata" playsinline src="' + esc(src) + '"></video>'
     : '<img loading="lazy" src="' + esc(src) + '" alt="' + esc(meme.caption || a.name || 'Meme') + '">';
+  if (LoreStore.isLocal(meme.id))
+    return media + '<div class="meme-pending" style="margin-top:12px">Saved on this device only — not on the shared wall yet.' +
+      (meme.syncError ? '<br><small>(' + esc(meme.syncError) + ')</small>' : '') +
+      '<br><button class="btn" type="button" data-retry-meme="' + esc(meme.id) + '" style="margin-top:12px">Post to the wall now</button></div>';
+  return media;
 }
 function renderMemes(){
   const memes = LoreStore.listMemes();
@@ -1397,7 +1411,45 @@ function renderMemes(){
     '</article>').join('');
   observeReveals();
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
+  const retryBtn = e.target.closest('[data-retry-meme]');
+  if (retryBtn){
+    const meme = LoreStore.listAll().find(l => l.id === retryBtn.dataset.retryMeme);
+    if (!meme) return;
+    retryBtn.disabled = true;
+    toast('Posting to the wall…');
+    const res = await LoreStore.addLore(meme);
+    renderMemes();
+    toast(res.shared ? 'Pinned to the wall for everyone.' : 'Still could not post — ' + (res.error || 'shared wall unreachable'));
+    return;
+  }
+  const rescueBtn = e.target.closest('[data-rescue-meme]');
+  if (rescueBtn){
+    const meme = LoreStore.listAll().find(l => l.id === rescueBtn.dataset.rescueMeme);
+    if (!meme) return;
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*,video/*';
+    input.addEventListener('change', async () => {
+      let file = input.files[0];
+      if (!file) return;
+      const kind = file.type.startsWith('video/') ? 'video' : 'image';
+      if (kind === 'image') file = await compressMemeImage(file);
+      const att = { kind, name:file.name, size:file.size, file, dataUrl:'' };
+      if (file.size <= 2 * 1024 * 1024)
+        att.dataUrl = await new Promise(resolve => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result); r.onerror = () => resolve('');
+          r.readAsDataURL(file);
+        });
+      meme.attachments = [att];
+      toast('Posting to the wall…');
+      const res = await LoreStore.addLore(meme);
+      renderMemes();
+      toast(res.shared ? 'Pinned to the wall for everyone.' : 'Still could not post — ' + (res.error || 'shared wall unreachable'));
+    });
+    input.click();
+    return;
+  }
   const btn = e.target.closest('[data-open-meme]');
   if (!btn) return;
   state.detailReturn = 'memes';
